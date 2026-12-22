@@ -16,6 +16,7 @@ const connectDB = require("./db");
 const University = require("./models/University");
 const User = require("./models/User");
 const Resource = require("./models/Resource");
+const Rating = require("./models/Rating");
 
 const { authenticate, allowRoles } = require("./middleware/auth");
 const upload = require("./middleware/upload");
@@ -75,6 +76,46 @@ function publicResource(resource) {
     uploaded_by_name: resource.uploaded_by?.full_name || ""
   };
 }
+
+async function addRatingDetails(resources) {
+  if (!resources.length) return resources;
+
+  const summaries = await Rating.aggregate([
+    {
+      $match: {
+        resource_id: {
+          $in: resources.map(resource => resource._id)
+        }
+      }
+    },
+    {
+      $group: {
+        _id: "$resource_id",
+        average_rating: { $avg: "$rating" },
+        rating_count: { $sum: 1 }
+      }
+    }
+  ]);
+
+  const summaryMap = new Map(
+    summaries.map(item => [
+      item._id.toString(),
+      {
+        average_rating: Number(item.average_rating.toFixed(1)),
+        rating_count: item.rating_count
+      }
+    ])
+  );
+
+  return resources.map(resource => ({
+    ...publicResource(resource),
+    ...(summaryMap.get(resource._id.toString()) || {
+      average_rating: 0,
+      rating_count: 0
+    })
+  }));
+}
+
 
 // Health check
 app.get("/api/health", (_req, res) => {
@@ -261,10 +302,12 @@ app.get("/api/resources", async (req, res, next) => {
       .populate("uploaded_by", "full_name")
       .sort({ createdAt: -1 });
 
-    res.json({
-      success: true,
-      resources: resources.map(publicResource)
-    });
+    const resourcesWithRatings = await addRatingDetails(resources);
+
+res.json({
+  success: true,
+  resources: resourcesWithRatings
+});
 
   } catch (err) {
     next(err);
@@ -284,9 +327,9 @@ app.get("/api/search", async (req, res, next) => {
 
     const now = Date.now();
 
-    const results = resources.map(resource => {
-      const row = publicResource(resource);
+    const resourcesWithRatings = await addRatingDetails(resources);
 
+const results = resourcesWithRatings.map(row => {
       const title = (row.title || "").toLowerCase();
       const tags = (row.tags || []).join(",").toLowerCase();
       const description = (row.description || "").toLowerCase();
@@ -341,6 +384,84 @@ app.get("/api/search", async (req, res, next) => {
 });
 
 // Only University Admin can upload resources
+// Student and Teacher rating API
+app.post(
+  "/api/resource/:id/rating",
+  authenticate,
+  allowRoles("STUDENT", "TEACHER"),
+  async (req, res, next) => {
+    try {
+      const resourceId = req.params.id;
+      const ratingValue = Number(req.body.rating);
+
+      if (!mongoose.Types.ObjectId.isValid(resourceId)) {
+        return fail(res, 400, "Invalid resource ID.");
+      }
+
+      if (
+        !Number.isInteger(ratingValue) ||
+        ratingValue < 1 ||
+        ratingValue > 5
+      ) {
+        return fail(res, 400, "Rating must be between 1 and 5.");
+      }
+
+      const resource = await Resource.findOne({
+        _id: resourceId,
+        is_active: true
+      });
+
+      if (!resource) {
+        return fail(res, 404, "Resource not found.");
+      }
+
+      await Rating.findOneAndUpdate(
+        {
+          resource_id: resourceId,
+          user_id: req.user.id
+        },
+        {
+          $set: { rating: ratingValue },
+          $setOnInsert: {
+            resource_id: resourceId,
+            user_id: req.user.id
+          }
+        },
+        {
+          upsert: true,
+          new: true,
+          runValidators: true
+        }
+      );
+
+      const summary = await Rating.aggregate([
+        {
+          $match: {
+            resource_id: new mongoose.Types.ObjectId(resourceId)
+          }
+        },
+        {
+          $group: {
+            _id: "$resource_id",
+            average_rating: { $avg: "$rating" },
+            rating_count: { $sum: 1 }
+          }
+        }
+      ]);
+
+      res.json({
+        success: true,
+        message: "Rating saved successfully.",
+        average_rating: Number(
+          (summary[0]?.average_rating || 0).toFixed(1)
+        ),
+        rating_count: summary[0]?.rating_count || 0
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
 app.post(
   "/api/upload",
   authenticate,

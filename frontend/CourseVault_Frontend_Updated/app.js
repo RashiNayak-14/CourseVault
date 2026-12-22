@@ -483,7 +483,27 @@ function resourceList(list, explain = false) {
                 `<span class="tag me-1">${esc(tag)}</span>`
               ).join("")}
             </div>
+<div class="rating-section">
+  <div class="rating-summary">
+    ⭐ Average: ${Number(r.average_rating || 0).toFixed(1)}
+    (${r.rating_count || 0} ratings)
+  </div>
 
+  ${state.user.role !== "UNIVERSITY_ADMIN" ? `
+    <div class="rating-stars">
+      ${[1, 2, 3, 4, 5].map(star => `
+        <button
+          class="star-button ${(r.my_rating || 0) >= star ? "selected" : ""}"
+          data-rate="${esc(r.id)}"
+          data-value="${star}"
+          title="Rate ${star} stars">
+          ★
+        </button>
+      `).join("")}
+    </div>
+    <div class="rating-message">Click a star to submit your rating.</div>
+  ` : ""}
+</div>
             ${explain && r.score_breakdown ? `
               <div class="score-details">
                 <b>Why this result? Score ${Number(r.score || 0).toFixed(2)}</b>
@@ -926,6 +946,42 @@ function bind() {
       window.open(`${API_BASE}/download/${encodeURIComponent(id)}`, "_blank");
     };
   });
+  // Submit resource rating
+document.querySelectorAll("[data-rate]").forEach(button => {
+  button.onclick = async () => {
+    const resourceId = button.dataset.rate;
+    const ratingValue = Number(button.dataset.value);
+
+    try {
+      const result = await api(
+        `/resource/${encodeURIComponent(resourceId)}/rating`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            rating: ratingValue
+          })
+        }
+      );
+
+      // Update rating details in the frontend
+      [state.resources, state.searchResults].forEach(list => {
+        const resource = list.find(r => r.id === resourceId);
+
+        if (resource) {
+          resource.average_rating = result.average_rating;
+          resource.rating_count = result.rating_count;
+          resource.my_rating = ratingValue;
+        }
+      });
+
+      toast("Your rating has been submitted!");
+      render();
+
+    } catch (error) {
+      toast(error.message);
+    }
+  };
+});
 
   document.querySelectorAll("[data-delete]").forEach(button => {
     button.onclick = async () => {

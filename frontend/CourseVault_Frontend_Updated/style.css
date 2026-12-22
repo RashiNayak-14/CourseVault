@@ -11,3 +11,42 @@
 .search-row{display:flex;gap:10px}.resource-list{display:grid;gap:12px}.resource{padding:16px;display:flex;gap:13px;align-items:flex-start}.file-icon{width:44px;height:48px;border-radius:10px;background:#eaf2ff;color:#4169e1;display:grid;place-items:center;font-weight:800;font-size:11px;flex-shrink:0}.resource-info{flex:1;min-width:0}.resource-info h3{font-size:14px;font-weight:800;margin:1px 0 5px}.resource-info p{font-size:12px;color:var(--muted);margin:0 0 8px}.meta{display:flex;gap:8px;flex-wrap:wrap;font-size:11px;color:#8792a5}.tag{background:#f1f4f9;color:#63718a;border-radius:5px;padding:4px 7px;font-size:10px;font-weight:700}.score{font-size:11px;font-weight:800;color:var(--green);background:#eaf8f2;padding:6px 8px;border-radius:7px}.score-details{background:#f7f9fd;border-radius:8px;padding:10px 12px;margin-top:10px;font-size:11px;color:#65728a}.score-line{display:flex;justify-content:space-between;padding:2px 0}.actions{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.empty{text-align:center;padding:30px;color:var(--muted);font-size:13px}
 .upload-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 15px}.full{grid-column:1/-1}.drop{border:1.5px dashed #cbd5e5;border-radius:12px;padding:18px;background:#fafbfe}.small-help{font-size:11px;color:var(--muted);margin-top:7px}.toast-message{position:fixed;bottom:22px;right:22px;background:#17233e;color:#fff;padding:12px 18px;border-radius:10px;opacity:0;transform:translateY(10px);transition:.2s;z-index:20;pointer-events:none}.toast-message.show{opacity:1;transform:translateY(0)}
 @media(max-width:700px){.auth-wrap{grid-template-columns:1fr}.auth-side{display:none}.auth-panel{min-height:100vh;padding:22px}.sidebar{position:static;width:auto;height:auto;padding:12px 15px;border:0;border-bottom:1px solid var(--line)}.sidebar .brand{padding:0}.sidebar nav,.sidebar-bottom,.nav-caption{display:none}.main{margin:0;padding:20px 14px}.stats{grid-template-columns:1fr 1fr}.stats .stat:last-child{grid-column:1/-1}.resource{flex-wrap:wrap}.actions{width:100%;justify-content:flex-end}.upload-grid{grid-template-columns:1fr}.full{grid-column:auto}.topbar{align-items:flex-start}.search-row{flex-wrap:wrap}}
+/* Student and Teacher resource ratings */
+.rating-section {
+  margin-top: 12px;
+  padding: 10px 12px;
+  background: #f8faff;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+
+.rating-summary {
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 5px;
+}
+
+.rating-stars {
+  display: flex;
+  gap: 4px;
+}
+
+.star-button {
+  border: none;
+  background: transparent;
+  color: #cbd2df;
+  font-size: 23px;
+  padding: 0 2px;
+  cursor: pointer;
+}
+
+.star-button:hover,
+.star-button.selected {
+  color: #f5b51b;
+}
+
+.rating-message {
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 4px;
+}
