@@ -59,6 +59,43 @@ function fail(res, status, message) {
   });
 }
 
+// Validate YouTube video URLs
+function validateYoutubeUrl(value) {
+  const link = String(value || "").trim();
+
+  if (!link) return "";
+
+  try {
+    const url = new URL(link);
+
+    if (url.protocol !== "https:") {
+      return null;
+    }
+
+    const hostname = url.hostname.toLowerCase();
+
+    const isYoutube =
+      hostname === "youtube.com" ||
+      hostname.endsWith(".youtube.com") ||
+      hostname === "youtu.be";
+
+    if (!isYoutube) return null;
+
+    const isVideo =
+      (hostname === "youtu.be" && url.pathname.length > 1) ||
+      (url.pathname === "/watch" && Boolean(url.searchParams.get("v"))) ||
+      /^\/(embed|shorts|live)\/[^/]+/.test(url.pathname);
+
+    if (!isVideo) return null;
+
+    return url.toString();
+
+  } catch {
+    return null;
+  }
+}
+
+// Format resource data for frontend
 function publicResource(resource) {
   return {
     id: resource._id.toString(),
@@ -69,14 +106,17 @@ function publicResource(resource) {
     university: resource.university_id?.name || "",
     university_id: resource.university_id?._id?.toString() || "",
     category: resource.category,
-    file_type: resource.file_type,
-    original_filename: resource.original_filename,
-    downloads: resource.downloads,
+    file_type: resource.file_type || "",
+    original_filename: resource.original_filename || "",
+    youtube_url: resource.youtube_url || "",
+    has_file: Boolean(resource.stored_filename),
+    downloads: resource.downloads || 0,
     created_at: resource.createdAt,
     uploaded_by_name: resource.uploaded_by?.full_name || ""
   };
 }
 
+// Calculate resource ratings
 async function addRatingDetails(resources) {
   if (!resources.length) return resources;
 
@@ -116,7 +156,6 @@ async function addRatingDetails(resources) {
   }));
 }
 
-
 // Health check
 app.get("/api/health", (_req, res) => {
   res.json({
@@ -140,6 +179,7 @@ app.get("/api/universities", async (_req, res, next) => {
         short_name: university.short_name
       }))
     });
+
   } catch (err) {
     next(err);
   }
@@ -222,6 +262,7 @@ app.post("/api/register", async (req, res, next) => {
     if (err.code === 11000) {
       return fail(res, 409, "An account with this email already exists.");
     }
+
     next(err);
   }
 });
@@ -250,6 +291,8 @@ app.post("/api/login", async (req, res, next) => {
       { expiresIn: process.env.JWT_EXPIRES_IN || "8h" }
     );
 
+    const university = user.university_id;
+
     res.json({
       success: true,
       message: "Signed in successfully.",
@@ -259,8 +302,14 @@ app.post("/api/login", async (req, res, next) => {
         full_name: user.full_name,
         email: user.email,
         role: user.role,
-        university_id: user.university_id._id.toString(),
-        university: user.university_id.name
+        university_id: university
+          ? (
+              university._id
+                ? university._id.toString()
+                : university.toString()
+            )
+          : null,
+        university: university?.name || ""
       }
     });
 
@@ -286,6 +335,7 @@ app.get("/api/resources", async (req, res, next) => {
       if (!mongoose.Types.ObjectId.isValid(req.query.university_id)) {
         return fail(res, 400, "Invalid university ID.");
       }
+
       filter.university_id = req.query.university_id;
     }
 
@@ -304,10 +354,10 @@ app.get("/api/resources", async (req, res, next) => {
 
     const resourcesWithRatings = await addRatingDetails(resources);
 
-res.json({
-  success: true,
-  resources: resourcesWithRatings
-});
+    res.json({
+      success: true,
+      resources: resourcesWithRatings
+    });
 
   } catch (err) {
     next(err);
@@ -329,7 +379,7 @@ app.get("/api/search", async (req, res, next) => {
 
     const resourcesWithRatings = await addRatingDetails(resources);
 
-const results = resourcesWithRatings.map(row => {
+    const results = resourcesWithRatings.map(row => {
       const title = (row.title || "").toLowerCase();
       const tags = (row.tags || []).join(",").toLowerCase();
       const description = (row.description || "").toLowerCase();
@@ -383,7 +433,6 @@ const results = resourcesWithRatings.map(row => {
   }
 });
 
-// Only University Admin can upload resources
 // Student and Teacher rating API
 app.post(
   "/api/resource/:id/rating",
@@ -457,11 +506,14 @@ app.post(
         ),
         rating_count: summary[0]?.rating_count || 0
       });
+
     } catch (err) {
       next(err);
     }
   }
 );
+
+// University Admin upload: file only, YouTube only, or both
 app.post(
   "/api/upload",
   authenticate,
@@ -476,17 +528,24 @@ app.post(
         course,
         category,
         description = "",
-        tags = ""
+        tags = "",
+        youtube_url = ""
       } = req.body;
 
+      const cleanTitle = String(title || "").trim();
+      const cleanCourse = String(course || "").trim();
+      const cleanDescription = String(description || "").trim();
+
+      const cleanYoutubeUrl = validateYoutubeUrl(youtube_url);
+
       if (
-        !String(title || "").trim() ||
-        !String(course || "").trim() ||
+        !cleanTitle ||
+        !cleanCourse ||
         !categories.includes(category)
       ) {
-        savedFiles.forEach(name =>
-          fs.unlink(path.join(uploadDir, name), () => {})
-        );
+        savedFiles.forEach(name => {
+          fs.unlink(path.join(uploadDir, name), () => {});
+        });
 
         return fail(
           res,
@@ -495,39 +554,91 @@ app.post(
         );
       }
 
-      if (!req.files || !req.files.length) {
-        return fail(res, 400, "Choose at least one file.");
+      if (String(youtube_url || "").trim() && !cleanYoutubeUrl) {
+        savedFiles.forEach(name => {
+          fs.unlink(path.join(uploadDir, name), () => {});
+        });
+
+        return fail(
+          res,
+          400,
+          "Enter a valid HTTPS YouTube video link."
+        );
+      }
+
+      const hasFiles = savedFiles.length > 0;
+      const hasYoutube = Boolean(cleanYoutubeUrl);
+
+      if (!hasFiles && !hasYoutube) {
+        return fail(
+          res,
+          400,
+          "Please select at least one file or enter a YouTube video link."
+        );
       }
 
       const tagList = Array.isArray(tags)
         ? tags
         : String(tags).split(",");
 
-      const documents = req.files.map(file => ({
-        title: String(title).trim(),
-        description,
-        tags: tagList.map(tag => String(tag).trim()).filter(Boolean),
-        course: String(course).trim(),
-        university_id: req.user.university_id,
-        category,
-        file_type: path.extname(file.originalname).slice(1).toUpperCase(),
-        original_filename: file.originalname,
-        stored_filename: file.filename,
-        uploaded_by: req.user.id
-      }));
+      const cleanTags = tagList
+        .map(tag => String(tag).trim())
+        .filter(Boolean);
+
+      let documents = [];
+
+      if (hasFiles) {
+        // Create one resource document for each uploaded file.
+        documents = req.files.map(file => ({
+          title: cleanTitle,
+          description: cleanDescription,
+          tags: cleanTags,
+          course: cleanCourse,
+          university_id: req.user.university_id,
+          category,
+          file_type: path.extname(file.originalname)
+            .slice(1)
+            .toUpperCase(),
+          original_filename: file.originalname,
+          stored_filename: file.filename,
+          youtube_url: cleanYoutubeUrl,
+          uploaded_by: req.user.id
+        }));
+
+      } else {
+        // Create a video-only resource when no file is selected.
+        documents = [{
+          title: cleanTitle,
+          description: cleanDescription,
+          tags: cleanTags,
+          course: cleanCourse,
+          university_id: req.user.university_id,
+          category,
+          file_type: "YOUTUBE",
+          original_filename: "",
+          stored_filename: "",
+          youtube_url: cleanYoutubeUrl,
+          uploaded_by: req.user.id
+        }];
+      }
 
       await Resource.insertMany(documents);
 
       res.status(201).json({
         success: true,
-        message: `${req.files.length} resource(s) uploaded.`,
-        count: req.files.length
+        message: hasFiles && hasYoutube
+          ? `${documents.length} resource(s) uploaded with YouTube video link.`
+          : hasFiles
+            ? `${documents.length} resource(s) uploaded successfully.`
+            : "YouTube video resource added successfully.",
+        count: documents.length
       });
 
     } catch (err) {
-      savedFiles.forEach(name =>
-        fs.unlink(path.join(uploadDir, name), () => {})
-      );
+      savedFiles.forEach(name => {
+        fs.unlink(path.join(uploadDir, name), () => {});
+      });
+
       next(err);
     }
   }
@@ -557,10 +668,13 @@ app.delete(
       resource.is_active = false;
       await resource.save();
 
-      fs.unlink(
-        path.join(uploadDir, resource.stored_filename),
-        () => {}
-      );
+      // Delete only when a physical file exists.
+      if (resource.stored_filename) {
+        fs.unlink(
+          path.join(uploadDir, resource.stored_filename),
+          () => {}
+        );
+      }
 
       res.json({
         success: true,
@@ -589,13 +703,22 @@ app.get("/api/download/:id", async (req, res, next) => {
       return fail(res, 404, "Resource not found.");
     }
 
+    // YouTube-only resources cannot be downloaded as files.
+    if (!resource.stored_filename) {
+      return fail(
+        res,
+        400,
+        "This resource has no downloadable file. Use Watch Video instead."
+      );
+    }
+
     const filePath = path.join(uploadDir, resource.stored_filename);
 
     if (!fs.existsSync(filePath)) {
       return fail(res, 404, "The uploaded file is missing.");
     }
 
-    resource.downloads += 1;
+    resource.downloads = (resource.downloads || 0) + 1;
     await resource.save();
 
     res.download(filePath, resource.original_filename);

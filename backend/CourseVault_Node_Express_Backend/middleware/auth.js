@@ -5,6 +5,7 @@ const User = require("../models/User");
 async function authenticate(req, res, next) {
   try {
     const header = req.headers.authorization || "";
+
     const token = header.startsWith("Bearer ")
       ? header.slice(7)
       : null;
@@ -16,7 +17,18 @@ async function authenticate(req, res, next) {
       });
     }
 
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    if (!process.env.JWT_SECRET) {
+      console.error("JWT_SECRET is missing from .env");
+      return res.status(500).json({
+        success: false,
+        message: "Server authentication configuration error."
+      });
+    }
+
+    const decoded = jwt.verify(
+      token,
+      process.env.JWT_SECRET
+    );
 
     const user = await User.findOne({
       _id: decoded.userId,
@@ -30,18 +42,31 @@ async function authenticate(req, res, next) {
       });
     }
 
+    // Safely handle accounts without an assigned university.
+    const university = user.university_id;
+
     req.user = {
       id: user._id.toString(),
       full_name: user.full_name,
       email: user.email,
       role: user.role,
-      university_id: user.university_id._id.toString(),
-      university: user.university_id.name
+
+      university_id: university
+        ? (
+            university._id
+              ? university._id.toString()
+              : university.toString()
+          )
+        : null,
+
+      university: university?.name || ""
     };
 
     next();
 
   } catch (err) {
+    console.error("Authentication error:", err.message);
+
     return res.status(401).json({
       success: false,
       message: "Invalid or expired login token."
@@ -62,4 +87,7 @@ function allowRoles(...roles) {
   };
 }
 
-module.exports = { authenticate, allowRoles };
+module.exports = {
+  authenticate,
+  allowRoles
+};

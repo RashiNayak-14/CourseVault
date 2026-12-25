@@ -31,6 +31,13 @@ const resourceSchema = new mongoose.Schema({
   file_type: String,
   original_filename: String,
   stored_filename: String,
+
+  // Optional YouTube video link
+  youtube_url: {
+    type: String,
+    default: ""
+  },
+
   uploaded_by: {
     type: mongoose.Schema.Types.ObjectId,
     ref: "User",
